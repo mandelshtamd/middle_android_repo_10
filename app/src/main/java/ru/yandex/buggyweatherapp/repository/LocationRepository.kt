@@ -11,61 +11,52 @@ import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import ru.yandex.buggyweatherapp.model.Location
-import ru.yandex.buggyweatherapp.utils.LocationTracker
 import java.util.Locale
 
 class LocationRepository(
-    
+
     private val context: Context
 ) {
-    
-    private val fusedLocationClient: FusedLocationProviderClient = 
+
+    private val fusedLocationClient: FusedLocationProviderClient =
         LocationServices.getFusedLocationProviderClient(context)
-    
-    
+
+
     private var currentLocation: Location? = null
-    
-    
-    private var locationCallback: ((Location?) -> Unit)? = null
-    
-    
+
+    private lateinit var locationCallback: LocationCallback
+
+
     fun getCurrentLocation(callback: (Location?) -> Unit) {
         try {
-            locationCallback = callback
-            
-            
-            fusedLocationClient.lastLocation
-                .addOnSuccessListener { location ->
-                    if (location != null) {
-                        val userLocation = Location(
-                            latitude = location.latitude,
-                            longitude = location.longitude
-                        )
-                        currentLocation = userLocation
-                        callback(userLocation)
-                    } else {
-                        
-                        requestLocationUpdates(callback)
-                    }
+            fusedLocationClient.lastLocation.addOnSuccessListener { location ->
+                if (location != null) {
+                    val userLocation = Location(
+                        latitude = location.latitude, longitude = location.longitude
+                    )
+                    currentLocation = userLocation
+                    callback(userLocation)
+                } else {
+                    requestLocationUpdates(callback)
                 }
-                .addOnFailureListener { e ->
-                    Log.e("LocationRepository", "Error getting location", e)
-                    callback(null)
-                }
+            }.addOnFailureListener { e ->
+                Log.e("LocationRepository", "Error getting location", e)
+                callback(null)
+            }
         } catch (e: SecurityException) {
             Log.e("LocationRepository", "Location permission not granted", e)
             callback(null)
         }
     }
-    
-    
+
+
     private fun requestLocationUpdates(callback: (Location?) -> Unit) {
         try {
             val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 10000)
                 .setWaitForAccurateLocation(false)
                 .setMinUpdateIntervalMillis(5000)
                 .build()
-            
+
             val locationCallback = object : LocationCallback() {
                 override fun onLocationResult(locationResult: LocationResult) {
                     locationResult.lastLocation?.let { location ->
@@ -75,13 +66,13 @@ class LocationRepository(
                         )
                         currentLocation = userLocation
                         callback(userLocation)
-                        
-                        
+
+
                     }
                 }
             }
-            
-            
+
+
             fusedLocationClient.requestLocationUpdates(
                 locationRequest,
                 locationCallback,
@@ -92,16 +83,16 @@ class LocationRepository(
             callback(null)
         }
     }
-    
-    
+
+
     fun getCityNameFromLocation(location: Location): String? {
         try {
-            
+
             val geocoder = Geocoder(context, Locale.getDefault())
-            
+
             @Suppress("DEPRECATION")
             val addresses = geocoder.getFromLocation(location.latitude, location.longitude, 1)
-            
+
             return if (!addresses.isNullOrEmpty()) {
                 val address = addresses[0]
                 if (address.locality != null) {
@@ -119,11 +110,10 @@ class LocationRepository(
             return null
         }
     }
-    
-    
-    fun startLocationTracking() {
-        LocationTracker.getInstance(context).startTracking()
+
+    fun removeLocationUpdates() {
+        if (::locationCallback.isInitialized) {
+            fusedLocationClient.removeLocationUpdates(locationCallback)
+        }
     }
-    
-    
 }

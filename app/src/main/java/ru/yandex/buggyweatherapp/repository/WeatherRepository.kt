@@ -2,14 +2,12 @@ package ru.yandex.buggyweatherapp.repository
 
 import android.util.Log
 import com.google.gson.JsonObject
-import org.json.JSONObject
 import retrofit2.Call
 import retrofit2.Callback
 import retrofit2.Response
 import ru.yandex.buggyweatherapp.api.RetrofitInstance
 import ru.yandex.buggyweatherapp.model.Location
 import ru.yandex.buggyweatherapp.model.WeatherData
-import java.util.Date
 
 class WeatherRepository {
     
@@ -78,8 +76,8 @@ class WeatherRepository {
         val clouds = json.getAsJsonObject("clouds")
         
         return WeatherData(
-            cityName = json.get("name").asString,
-            country = sys.get("country").asString,
+            cityName = json.get("name")?.asString ?: "",
+            country = sys.get("country")?.asString ?: "",
             temperature = main.get("temp").asDouble,
             feelsLike = main.get("feels_like").asDouble,
             minTemp = main.get("temp_min").asDouble,

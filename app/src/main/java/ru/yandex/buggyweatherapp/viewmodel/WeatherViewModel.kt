@@ -1,157 +1,154 @@
 package ru.yandex.buggyweatherapp.viewmodel
 
-import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
-import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import ru.yandex.buggyweatherapp.WeatherApplication
 import ru.yandex.buggyweatherapp.model.Location
 import ru.yandex.buggyweatherapp.model.WeatherData
 import ru.yandex.buggyweatherapp.repository.LocationRepository
 import ru.yandex.buggyweatherapp.repository.WeatherRepository
-import ru.yandex.buggyweatherapp.utils.ImageLoader
 import java.util.Timer
 import java.util.TimerTask
+import javax.inject.Inject
 
-class WeatherViewModel : ViewModel() {
-    
-    
-    private lateinit var activityContext: Context
-    
-    
-    private val weatherRepository = WeatherRepository()
-    private val locationRepository by lazy { 
-        LocationRepository(activityContext)
-    }
-    
-    
-    val weatherData = MutableLiveData<WeatherData>()
-    val currentLocation = MutableLiveData<Location>()
-    val isLoading = MutableLiveData<Boolean>()
-    val error = MutableLiveData<String>()
-    val cityName = MutableLiveData<String>()
-    
-    
-    private val coroutineScope = CoroutineScope(Dispatchers.Main + Job())
-    
-    
+@HiltViewModel
+class WeatherViewModel @Inject constructor(
+    private val weatherRepository: WeatherRepository,
+    private val locationRepository: LocationRepository,
+) : ViewModel() {
+
+    private val _weatherData = MutableStateFlow<WeatherData?>(null)
+    val weatherData = _weatherData.asStateFlow()
+
+    private val _currentLocation = MutableStateFlow<Location?>(null)
+    val currentLocation = _currentLocation.asStateFlow()
+
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading = _isLoading.asStateFlow()
+
+    private val _error = MutableStateFlow("")
+    val error = _error.asStateFlow()
+
+    private val _cityName = MutableStateFlow("")
+    val cityName = _cityName.asStateFlow()
+
+
+    private val coroutineScope = CoroutineScope(Dispatchers.IO)
+
+
     private var refreshTimer: Timer? = null
-    
-    
-    fun initialize(context: Context) {
-        this.activityContext = context
+
+
+    fun initialize() {
         fetchCurrentLocationWeather()
-        
-        
         startAutoRefresh()
     }
-    
-    
+
+
     fun fetchCurrentLocationWeather() {
-        isLoading.value = true
-        error.value = null
-        
+        _isLoading.value = true
+        _error.value = ""
+
         locationRepository.getCurrentLocation { location ->
-            if (location != null) {
-                currentLocation.value = location
-                
-                
-                val cityNameFromLocation = locationRepository.getCityNameFromLocation(location)
-                cityName.value = cityNameFromLocation
-                
-                getWeatherForLocation(location)
-            } else {
-                isLoading.value = false
-                error.value = "Unable to get current location"
-            }
-        }
-    }
-    
-    fun getWeatherForLocation(location: Location) {
-        isLoading.value = true
-        error.value = null
-        
-        weatherRepository.getWeatherData(location) { data, exception ->
-            
-            Handler(Looper.getMainLooper()).post {
-                isLoading.value = false
-                
-                if (data != null) {
-                    weatherData.value = data
+            viewModelScope.launch {
+                if (location != null) {
+                    _currentLocation.value = location
+                    val cityNameFromLocation = locationRepository.getCityNameFromLocation(location)
+                    _cityName.value = cityNameFromLocation ?: ""
+                    getWeatherForLocation(location)
                 } else {
-                    error.value = exception?.message ?: "Unknown error"
+                    _isLoading.value = false
+                    _error.value = ERROR_LOCATION
                 }
             }
         }
     }
-    
-    fun searchWeatherByCity(city: String) {
-        if (city.isBlank()) {
-            error.value = "City name cannot be empty"
-            return
-        }
-        
-        isLoading.value = true
-        error.value = null
-        
-        
-        weatherRepository.getWeatherByCity(city) { data, exception ->
-            
-            isLoading.value = false
-            
-            if (data != null) {
-                weatherData.value = data
-                cityName.value = data.cityName
-                currentLocation.value = Location(0.0, 0.0, data.cityName)
-            } else {
-                error.value = exception?.message ?: "Unknown error"
+
+    fun getWeatherForLocation(location: Location) {
+        _isLoading.value = true
+        _error.value = ""
+
+        coroutineScope.launch {
+            weatherRepository.getWeatherData(location) { data, exception ->
+
+                Handler(Looper.getMainLooper()).post {
+                    _isLoading.value = false
+
+                    if (data != null) {
+                        _weatherData.value = data
+                    } else {
+                        _error.value = exception?.message ?: UNKNOWN_ERROR
+                    }
+                }
             }
         }
     }
-    
-    
+
+    fun searchWeatherByCity(city: String) {
+        if (city.isBlank()) {
+            _error.value = ERROR_EMPTY_CITY
+            return
+        }
+
+        _isLoading.value = true
+        _error.value = ""
+
+        coroutineScope.launch {
+            weatherRepository.getWeatherByCity(city) { data, exception ->
+
+                _isLoading.value = false
+
+                if (data != null) {
+                    _weatherData.value = data
+                    _cityName.value = data.cityName
+                    _currentLocation.value = Location(0.0, 0.0, data.cityName)
+                } else {
+                    _error.value = exception?.message ?: UNKNOWN_ERROR
+                }
+            }
+        }
+    }
+
     fun formatTemperature(temp: Double): String {
         return "${temp.toInt()}°C"
     }
-    
-    
-    fun loadWeatherIcon(iconCode: String) {
-        coroutineScope.launch {
-            val iconUrl = "https://openweathermap.org/img/wn/$iconCode@2x.png"
-            ImageLoader.loadImage(iconUrl)
-        }
-    }
-    
-    
+
     private fun startAutoRefresh() {
         refreshTimer = Timer()
-        refreshTimer?.scheduleAtFixedRate(object : TimerTask() {
+        refreshTimer?.schedule(object : TimerTask() {
             override fun run() {
-                currentLocation.value?.let { location ->
+                _currentLocation.value?.let { location ->
                     getWeatherForLocation(location)
                 }
             }
-        }, 60000, 60000)
+        }, AUTO_REFRESH_DELAY, AUTO_REFRESH_DELAY)
     }
-    
-    
+
+
     fun toggleFavorite() {
-        weatherData.value?.let {
-            it.isFavorite = !it.isFavorite
-            
-            weatherData.value = it
+        _weatherData.update { current ->
+            current?.copy(isFavorite = !current.isFavorite)
         }
     }
-    
-    
+
     override fun onCleared() {
         super.onCleared()
-        
+        refreshTimer?.cancel()
+        locationRepository.removeLocationUpdates()
+    }
+
+    private companion object {
+        private const val AUTO_REFRESH_DELAY = 60000L
+        private const val ERROR_LOCATION = "Unable to get current location"
+        private const val ERROR_EMPTY_CITY = "City name cannot be empty"
+        private const val UNKNOWN_ERROR = "Unknown error"
     }
 }
