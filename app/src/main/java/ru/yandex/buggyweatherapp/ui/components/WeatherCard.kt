@@ -71,7 +71,7 @@ fun DetailedWeatherCard(viewModel: WeatherViewModel, weather: WeatherData) {
                 Spacer(modifier = Modifier.width(8.dp))
 
                 Text(
-                    text = viewModel.formatTemperature(weather.temperature), // Use ViewModel's formatter
+                    text = viewModel.formatTemperature(weather.temperature),
                     style = MaterialTheme.typography.headlineLarge
                 )
             }
